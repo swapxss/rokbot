@@ -4,6 +4,13 @@
   </a>
 </p>
 
+<h1 align="center">RokBot · 自托管 AI 的终极形态</h1>
+
+<p align="center">
+  <strong>🔥 不是 ChatGPT 套壳，是把整支 AI 团队搬回你自己机房 🔥</strong><br/>
+  <sub>六大平台 · 三大模型协议 · 七大场景路由 · 八个备用模型 · 零遥测 · 一条命令起飞</sub>
+</p>
+
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Noncommercial%201.0-f59e0b?style=flat-square" alt="License: RokBot Noncommercial License 1.0" /></a>
   <a href="docs/clients.md"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android%20%7C%20Web-111827?style=flat-square" alt="Platforms: macOS, Windows, Linux, iOS, Android, Web" /></a>
@@ -16,9 +23,9 @@
   <a href="README.en.md">English (上游原文)</a> ·
   <a href="README.tr.md">Türkçe (上游原文)</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="#十个让你删掉订阅的理由">功能介绍</a> ·
   <a href="#获取客户端">获取客户端</a> ·
-  <a href="#功能介绍">功能介绍</a> ·
-  <a href="#完整文档">完整文档</a> ·
+  <a href="#与上游项目的区别">对比</a> ·
   <a href="#来源致谢与许可">来源与许可</a>
 </p>
 
@@ -27,50 +34,54 @@
 > 本仓库是 [hongfaqiu/rokbot](https://github.com/hongfaqiu/rokbot) 的个人 Fork，由 [swapxss](https://github.com/swapxss) 维护。
 > RokBot 原作者为 **hongfaqiu** 及 RokBot contributors；项目衍生自 [ProkBot](https://gitee.com/ahaduoduoduo/ProkBot) 与 [ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)。
 > 本 Fork **保留完整提交历史、`LICENSE`、`NOTICE`、`LICENSES/` 及全部上游署名**，未删除或替换任何原作者信息。
-> 本 Fork 相对上游的公开改动：重写了这份中文 README（更张扬的项目介绍 + Fork 说明），其余代码与文档与上游保持一致。
+> 本 Fork 相对上游的公开改动：重写了这份中文 README（更张扬的项目介绍 + Fork 说明 + 上游同步指引），其余代码与文档与上游保持一致。
 > 许可证仍为 **RokBot Noncommercial License 1.0（仅限非商业用途）**，详见下方[来源、致谢与许可](#来源致谢与许可)。
 
 ---
 
-<h1 align="center">RokBot：把一整个私有 AI 团队，塞进你自己的服务器</h1>
+## ⚡ 三秒看懂 RokBot
 
-<p align="center">
-  <strong>数据不上云 · 模型随便换 · 六端无缝接力 · 一个人就是一支 AI 军队</strong>
-</p>
-
-这不是又一个套壳聊天框，而是一整套**可自托管的 AI 工作台**：Host 跑在你自己的机器上，桌面云电脑、定时任务、流式语音通话、本地画布、多 Bot 群聊、多用户隔离、插件系统、命令行运维……别人按年订阅、按人头收费、按 token 收割的能力，这里一次性全部交到你手里。
-
-一句话总结：**你的服务器，你的模型，你的数据，你的 AI 军团。**
-
----
-
-## 为什么说它是自托管 AI 的“天花板”
-
-| 别人让你租 | RokBot 直接给你 |
+| 问题 | 答案 |
 | --- | --- |
-| 数据留在厂商云端，隐私靠“承诺” | **数据、记忆、API Key 全部留在自己机器上**，全端关闭遥测 |
-| 只能用官方模型，涨价只能忍 | **兼容 OpenAI Chat Completions / Responses / Anthropic Messages**，想接谁接谁，还能配 7 个场景路由 + 最多 8 个备用模型 |
-| 单账号、单设备、单线程 | **多用户隔离 + 六端接力（macOS / Windows / Linux / iOS / Android / Web）**，手机发起、电脑继续、网页随时接管 |
-| 只有聊天 | **云电脑（Box）、流式语音通话、生图、本地画布、定时任务、6 Bot 群聊、Bot 自管理、输入补全、插件系统、任务进度胶囊** |
-| 部署一次折腾三天 | **Docker Compose + 一条命令部署**，自带 `doctor` 体检、初始化、更新、回滚、备份恢复 |
+| 数据在哪？ | **只在你自己的机器上**，API Key 只写不读，全端关闭遥测 |
+| 模型用谁的？ | **你说了算**，OpenAI Chat Completions / Responses / Anthropic Messages 全兼容，7 条场景路由 + 最多 8 个备用模型 |
+| 能用哪些设备？ | **六端全平台**：macOS、Windows、Linux、iOS、Android、Web，外加社区纯血鸿蒙客户端 |
+| 它能干什么？ | 云电脑、定时任务、流式语音通话、生图、本地画布、6 Bot 群聊、多用户隔离、插件系统、命令行运维…… |
+| 部署难吗？ | **三条命令**：`doctor` → `init` → `up` |
 
-这不是“功能多”，这是把**云厂商的整套 AI 订阅产品**原样搬回了你自己家里。330+ Star、80+ Fork 的上游社区热度，就是最直接的投票。
+> **一句话：云厂商按年收你钱的功能，这里一次性全给你，还不用把数据交出去。**
 
 ---
 
-## 硬核能力清单
+## 🔥 十个让你删掉订阅的理由
 
-- **私有部署，数据主权 100%**：Host 跑在本机 Docker 里，Bot 的执行桌面也在本机。模型 API Key 只写不读，凭据脱敏，敏感路径防穿越。
-- **模型自由**：兼容三大主流接口格式，7 个场景路由 + 最多 8 个备用模型，支持模型热重载、TTFT / 吞吐观测、CSV 用量报表。模型服务商随便换，永远不被一家绑架。
-- **六端全平台客户端**：macOS、Windows、Linux、iOS、Android，以及开箱即用的网页版；社区另维护纯血鸿蒙 HarmonyOS NEXT 原生客户端。
-- **云电脑（Box）**：三档多租户模式（共享 / 每用户 / 池化）、多 Box 注册表、按 Bot 绑定、No-Box 模式、Instabox 一键云电脑——Bot 真的能在 Linux 桌面里替你干活。
-- **流式语音通话**：大模型吐字即合成播放，通话中实时调音色语速，VAD 滞回 + 麦克风 AGC，延迟低到像在打电话。
-- **多用户、细粒度权限**：一台 Host 全家/全团队共用，按人配权限与模型策略、邀请链接、Web 多账号凭证库、可逆回滚，成员之间 Bot 与记忆互不可见。
-- **任务进度胶囊 + 主动互动**：Muse 风格悬浮胶囊实时显示执行摘要，停止自动清理；Bot 人格自适应主动问候，支持静默时段。
-- **对话体验拉满**：输入建议、行内补全、不限大小文件上传、生图、本地画布（Bot 生成可交互页面并由你的 Host 托管）。
-- **Bot 自管理与群聊**：管理记忆、例程、技能，新建 Bot，对话里弹表单；最多 6 个 Bot 在同一群里协作。
-- **插件系统与本地编码工作台（实验性）**：聊天页内浮动抽屉、CUA 图形驱动、Orca 界面、Worktree 隔离、历史会话导入。
-- **运维不用愁**：`rokbot` 命令行 + `deploy.py`，部署、体检、初始化、更新、回滚、备份、打包收进一个命令；先建新版本再切换，更新失败可回滚。
+1. **数据主权 100%** —— Host 跑在本机 Docker，Bot 的执行桌面也在本机，记忆和聊天记录不出门。
+2. **模型自由到任性** —— 三大接口格式随便接，7 个场景路由 + 8 个备用模型，支持模型热重载、TTFT / 吞吐观测、CSV 用量报表。服务商一涨价？换个 Base URL 的事。
+3. **六端无缝接力** —— 手机发起、电脑继续、网页随时接管；桌面端和安卓还支持 Host 统一分发、自动校验升级。
+4. **真·云电脑（Box）** —— 三档多租户模式（共享 / 每用户 / 池化）、多 Box 注册表、按 Bot 绑定、No-Box 模式、Instabox 一键云电脑。Bot 不是只会打字，它真的能在 Linux 桌面里替你干活。
+5. **流式语音通话** —— 大模型吐字即合成播放，通话中实时调音色语速，VAD 滞回 + 麦克风 AGC，延迟低到像在打电话。
+6. **一台 Host，全家/全团队共用** —— 多用户隔离、单次邀请链接、按人权限开关与模型策略、Web 多账号凭证库、可逆回滚，成员之间 Bot 与记忆互不可见。
+7. **任务进度胶囊 + 主动互动** —— Muse 风格悬浮胶囊实时显示执行摘要；Bot 人格自适应主动问候，支持静默时段。
+8. **对话体验拉满** —— 输入建议、行内补全、不限大小文件上传、生图、本地画布（Bot 生成可交互页面，由你的 Host 托管）。
+9. **Bot 自管理 + 6 Bot 群聊** —— 记忆、例程、技能、新建 Bot、对话里弹表单全都能自己来；最多 6 个 Bot 在一个群里协作。
+10. **运维一个命令的事** —— `rokbot` 命令行 + `deploy.py`：部署、体检、初始化、更新、回滚、备份、打包全收进去；先建新版本再切换，更新失败可回滚。
+
+**还有实验性大招：** 插件系统、CUA 图形驱动、聊天页内编码工作台（Orca 界面、Worktree 隔离、历史会话导入）。
+
+---
+
+## 📊 数字会说话
+
+| 数字 | 含义 |
+| --- | --- |
+| **330+** | 上游仓库 Star 数 |
+| **80+** | 上游仓库 Fork 数 |
+| **6** | 桌面 + 移动 + 网页客户端平台数 |
+| **7 + 8** | 场景路由数 + 最大备用模型数 |
+| **24** | 管理后台页数（5 组） |
+| **6** | 单群协作 Bot 上限 |
+| **2 核 4 GB** | 最低配置；推荐 4 核 8 GB |
+| **0** | 遥测上报 |
 
 ---
 
@@ -148,7 +159,7 @@ node web/patchers/patch.mjs --upload http://127.0.0.1:18080
 | 网页版 | `node web/patchers/patch.mjs --upload <Host 地址>` | 就是快速开始的第 3 步 |
 | macOS（Apple Silicon） | `node mac/patchers/desktop/patch.mjs` | 生成 `mac/output.noindex/RokBot.app` |
 | Windows（x64） | `node windows/patchers/desktop/patch.mjs` | 安装版和便携版输出到 `windows/output/` |
-| Linux（x64 / arm64） | `node linux/patchers/desktop/patch.mjs --arch x64` | `.deb`、`.tar.gz` 和便携目录输出到 `linux/output/` |
+| Linux（x64 / arm64） | `node linux/patchers/desktop/patch.mjs --arch x64` | `.deb`、`.tar.gz` 和便携目录输出到 `linux/output/`，arm64 用 `--arch arm64` |
 | Android | `node android/release/patch-android.mjs --input-apk <原版.xapk> --output-apk <输出.apk> --dev-signing --keystore <你的密钥文件>` | 需要自备原版安装包；密钥文件不存在时自动创建 |
 | iOS | `python3 ios/release/patch-ios.py --input <已解密.ipa> --output <新目录> --bundle-id dev.rokbot.local` | 需要自备已解密的原版 IPA，生成后用你自己的证书签名安装 |
 | HarmonyOS NEXT（社区版 · Beta） | 见 [RokBot-for-HarmonyOS-NEXT](https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT) | 社区独立维护的纯鸿蒙原生客户端（ArkTS / API 26） |
@@ -159,15 +170,43 @@ node web/patchers/patch.mjs --upload http://127.0.0.1:18080
 
 ---
 
-## 功能截图与文档
+## 与上游项目的区别
+
+RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/ProkBot) 与 [ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)（详见 [NOTICE](NOTICE)）。
+
+| 维度 | 官方版 | ProkBot | prokbot-plus | RokBot |
+| --- | --- | --- | --- | --- |
+| 部署与管理后台 | 官方云端 | 自托管 Docker | 自托管，支持 ARM64 与备份恢复 | 自托管 + 源码构建/镜像，5 组 24 页管理后台与运行诊断 |
+| 多用户与权限 | 单人账号 | 单用户 | 单用户 | 多用户隔离、单次邀请链接、按人权限开关与模型策略、可逆回滚 |
+| 执行电脑（Box） | 官方云端 | 单容器本地 Docker | 单容器本地 Docker | 三档多租户 Box（共享/每用户/池）、多 Box 注册表、按 Bot 绑定或 No-Box、Instabox 一键云电脑 |
+| 模型路由与统计 | 仅官方模型 | 自选模型 | 单 Bot 路由与备用 | 7 个场景路由（含主动互动）+ 最多 8 备用、模型热重载、TTFT/吞吐与 CSV 用量报表 |
+| 任务与主动协作 | 官方云端 | 无 | 无 | Muse 风格任务进度胶囊（显隐可控/停止清理）+ 人格自适应主动互动与静默时段 |
+| 客户端与升级 | 官方各端 | macOS、iOS | 新增 Windows 与网页版 | 六端（含 Linux 与原生安卓）、桌面增量自动更新、Web 多账号与移动端对齐 |
+| 对话与 Bot | 官方云端功能 | 基础对话与云电脑 | 应用目录、Webhook、用量统计 | 输入建议与行内补全、本地画布、Bot 自管理、6 Bot 群聊、本机文件/GUI 接管、实验性插件宿主与页内编码抽屉 |
+| 隐私与安全 | 官方账号与遥测 | 关闭遥测 | 关闭遥测 | 全端关闭遥测，API Key 只写不读，凭据脱敏与敏感路径防穿越 |
+
+### 这个 Fork 有什么
+
+**站在原作者肩膀上，继承上游全部功力。** 与上游 `hongfaqiu/rokbot` 保持代码同步（当前基于上游 `main`），并保留完整 Git 历史与全部上游署名。Fork 侧额外提供：
+
+- **更燃的中文 README**：就是你现在看的这份。
+- **一条命令同步上游**：
+
+  ```bash
+  git fetch upstream && git merge --ff-only upstream/main && git push origin main
+  ```
+
+- **干净的协作结构**：`origin` 指向本 Fork，`upstream` 指向原作者仓库，PR、Issue、实验分支随便开，随时能对齐上游。
+
+---
+
+## 📚 文档与截图
 
 - 完整功能说明：[docs/features.md](docs/features.md)
 - 界面截图：[docs/screenshots.md](docs/screenshots.md)
 - 语音通话配置：[docs/voice-call-setup.md](docs/voice-call-setup.md)
 - 最近更新（2026-12-07，1.7.5）：[docs/releases/2026-12-07.md](docs/releases/2026-12-07.md)
 - 宣传片：[docs/media/rokbot-promo.mp4](docs/media/rokbot-promo.mp4)
-
-### 完整文档导航
 
 | 文档 | 内容 |
 | --- | --- |
@@ -193,23 +232,6 @@ node web/patchers/patch.mjs --upload http://127.0.0.1:18080
 
 ---
 
-## 与上游项目的区别（上游原文对比表）
-
-RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/ProkBot) 与 [ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)（详见 [NOTICE](NOTICE)）。
-
-| 维度 | 官方版 | ProkBot | prokbot-plus | RokBot |
-| --- | --- | --- | --- | --- |
-| 部署与管理后台 | 官方云端 | 自托管 Docker | 自托管，支持 ARM64 与备份恢复 | 自托管 + 源码构建/镜像，5 组 24 页管理后台与运行诊断 |
-| 多用户与权限 | 单人账号 | 单用户 | 单用户 | 多用户隔离、单次邀请链接、按人权限开关与模型策略、可逆回滚 |
-| 执行电脑（Box） | 官方云端 | 单容器本地 Docker | 单容器本地 Docker | 三档多租户 Box（共享/每用户/池）、多 Box 注册表、按 Bot 绑定或 No-Box、Instabox 一键云电脑 |
-| 模型路由与统计 | 仅官方模型 | 自选模型 | 单 Bot 路由与备用 | 7 个场景路由（含主动互动）+ 最多 8 备用、模型热重载、TTFT/吞吐与 CSV 用量报表 |
-| 任务与主动协作 | 官方云端 | 无 | 无 | Muse 风格任务进度胶囊（显隐可控/停止清理）+ 人格自适应主动互动与静默时段 |
-| 客户端与升级 | 官方各端 | macOS、iOS | 新增 Windows 与网页版 | 六端（含 Linux 与原生安卓）、桌面增量自动更新、Web 多账号与移动端对齐 |
-| 对话与 Bot | 官方云端功能 | 基础对话与云电脑 | 应用目录、Webhook、用量统计 | 输入建议与行内补全、本地画布、Bot 自管理、6 Bot 群聊、本机文件/GUI 接管、实验性插件宿主与页内编码抽屉 |
-| 隐私与安全 | 官方账号与遥测 | 关闭遥测 | 关闭遥测 | 全端关闭遥测，API Key 只写不读，凭据脱敏与敏感路径防穿越 |
-
----
-
 ## 路线图
 
 | 功能 | 说明 | 状态 |
@@ -228,7 +250,7 @@ RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/Prok
 - 感谢社区开发者 `@qq124414` 独立维护纯鸿蒙原生客户端 [RokBot-for-HarmonyOS-NEXT](https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT)
 - 感谢 `rakazo` 在自托管部署方面的工作
 
-**本 Fork 的改动：** 仅重写 `README.md`（新增 Fork 来源声明、更完整的特性介绍与文档导航）；`README.en.md`、`README.tr.md` 为上游原文，未作改动。未修改任何源代码、许可证与上游声明文件。
+**本 Fork 的改动：** 仅重写 `README.md`（新增 Fork 来源声明、更张扬的特性介绍、文档导航与上游同步指引）；`README.en.md`、`README.tr.md` 为上游原文，未作改动。未修改任何源代码、许可证与上游声明文件。
 
 **许可证：** [RokBot Noncommercial License 1.0](LICENSE)（SPDX: `LicenseRef-RokBot-Noncommercial-1.0`）。允许个人使用、自托管、学习、修改与非商业分发；**禁止任何商业用途**。分享副本或修改版时必须附带 `LICENSE` 与 `NOTICE`，保留版权、上游及第三方声明，并注明修改。上游 ProkBot 部分同时受 [ProkBot Noncommercial License 1.0](LICENSES/ProkBot-Noncommercial-1.0.txt) 约束。完整声明见 [NOTICE](NOTICE)，合规说明见 [docs/faq.md](docs/faq.md)。
 
