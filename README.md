@@ -34,7 +34,7 @@
 > 本仓库是 [hongfaqiu/rokbot](https://github.com/hongfaqiu/rokbot) 的个人 Fork，由 [swapxss](https://github.com/swapxss) 维护。
 > RokBot 原作者为 **hongfaqiu** 及 RokBot contributors；项目衍生自 [ProkBot](https://gitee.com/ahaduoduoduo/ProkBot) 与 [ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)。
 > 本 Fork **保留完整提交历史、`LICENSE`、`NOTICE`、`LICENSES/` 及全部上游署名**，未删除或替换任何原作者信息。
-> 本 Fork 相对上游的公开改动：重写了这份中文 README（更张扬的项目介绍 + Fork 说明 + 上游同步指引），其余代码与文档与上游保持一致。
+> 本 Fork 相对上游的公开改动：重写中文 `README.md`；新增自动同步上游的 GitHub Actions（`.github/workflows/sync-upstream.yml`）、部署后体检脚本（`scripts/fork/healthcheck.mjs` 及单元测试）与中文 Fork 指南（`docs/FORK.md`）。其余上游源代码与文档保持一致，详见 [docs/FORK.md](docs/FORK.md)。
 > 许可证仍为 **RokBot Noncommercial License 1.0（仅限非商业用途）**，详见下方[来源、致谢与许可](#来源致谢与许可)。
 
 ---
@@ -190,12 +190,15 @@ RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/Prok
 **站在原作者肩膀上，继承上游全部功力。** 与上游 `hongfaqiu/rokbot` 保持代码同步（当前基于上游 `main`），并保留完整 Git 历史与全部上游署名。Fork 侧额外提供：
 
 - **更燃的中文 README**：就是你现在看的这份。
-- **一条命令同步上游**：
+- **自动同步上游的 GitHub Actions**：[`.github/workflows/sync-upstream.yml`](.github/workflows/sync-upstream.yml) 每天定时（也可手动触发）把上游 `main` 合并进来；无更新时安静退出，有冲突时中止并明确报错，绝不 force-push。
+- **一条命令同步上游**（本地手动）：
 
   ```bash
-  git fetch upstream && git merge --ff-only upstream/main && git push origin main
+  git fetch upstream && git merge upstream/main && git push origin main
   ```
 
+- **部署后体检脚本**：`node scripts/fork/healthcheck.mjs` —— 一条命令检查实例配置、Host/Box 容器健康、管理页与网页版可达性、磁盘与备份新鲜度；支持 `--json` 与定时任务，退出码 0/1/2。与上游部署前的 `doctor` 互补，补上“部署后到底健不健康”这一环。
+- **中文 Fork 指南**：[docs/FORK.md](docs/FORK.md) —— 同步机制、体检项说明、定时体检示例、排障与许可证合规。
 - **干净的协作结构**：`origin` 指向本 Fork，`upstream` 指向原作者仓库，PR、Issue、实验分支随便开，随时能对齐上游。
 
 ---
@@ -222,6 +225,7 @@ RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/Prok
 | [docs/architecture-overview.md](docs/architecture-overview.md) | 架构概览 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 完整技术架构与目录结构 |
 | [docs/faq.md](docs/faq.md) | 常见问题与分发合规说明 |
+| [docs/FORK.md](docs/FORK.md) | Fork 中文指南：自动同步上游、部署体检脚本、排障与合规 |
 | [docs/voice-call-setup.md](docs/voice-call-setup.md) | 语音通话配置教程 |
 | [docs/AGENT_DEPLOY.md](docs/AGENT_DEPLOY.md) | 写给 AI 编程助手的部署手册 |
 | [docs/AI-INSTALL.md](docs/AI-INSTALL.md) | 部署、日常运维与备份恢复 |
@@ -249,8 +253,6 @@ RokBot 衍生自上游开源项目 [ProkBot](https://gitee.com/ahaduoduoduo/Prok
 - 上游项目：[ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)（ProkBot Plus contributors）
 - 感谢社区开发者 `@qq124414` 独立维护纯鸿蒙原生客户端 [RokBot-for-HarmonyOS-NEXT](https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT)
 - 感谢 `rakazo` 在自托管部署方面的工作
-
-**本 Fork 的改动：** 仅重写 `README.md`（新增 Fork 来源声明、更张扬的特性介绍、文档导航与上游同步指引）；`README.en.md`、`README.tr.md` 为上游原文，未作改动。未修改任何源代码、许可证与上游声明文件。
 
 **许可证：** [RokBot Noncommercial License 1.0](LICENSE)（SPDX: `LicenseRef-RokBot-Noncommercial-1.0`）。允许个人使用、自托管、学习、修改与非商业分发；**禁止任何商业用途**。分享副本或修改版时必须附带 `LICENSE` 与 `NOTICE`，保留版权、上游及第三方声明，并注明修改。上游 ProkBot 部分同时受 [ProkBot Noncommercial License 1.0](LICENSES/ProkBot-Noncommercial-1.0.txt) 约束。完整声明见 [NOTICE](NOTICE)，合规说明见 [docs/faq.md](docs/faq.md)。
 

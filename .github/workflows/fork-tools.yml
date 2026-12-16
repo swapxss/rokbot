@@ -1,0 +1,33 @@
+# 验证 Fork 专属工具（部署体检脚本）的单元测试，不影响上游发布流程。
+name: Fork tools
+
+on:
+  push:
+    paths:
+      - 'scripts/fork/**'
+      - '.github/workflows/fork-tools.yml'
+  pull_request:
+    paths:
+      - 'scripts/fork/**'
+      - '.github/workflows/fork-tools.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  healthcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 运行部署体检脚本单元测试
+        run: node --test scripts/fork/healthcheck.test.mjs
+      - name: 检查脚本帮助输出
+        run: node scripts/fork/healthcheck.mjs --help

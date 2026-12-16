@@ -1,0 +1,69 @@
+# 自动把上游 hongfaqiu/rokbot 的 main 合并到本 Fork（仅 Fork 使用）。
+#
+# 触发方式：
+#   - 每天 UTC 03:17 自动检查一次（北京时间 11:17）
+#   - 在 Actions 页面手动运行 "Sync upstream"，或执行：gh workflow run sync-upstream.yml
+#
+# 行为说明：
+#   - 只从上游拉取并 merge，不会 force-push，也不会丢弃本 Fork 的提交。
+#   - 已是最新时直接成功退出，不产生提交。
+#   - 合并冲突时中止合并并让任务失败，不留下半合并状态；按日志提示在本地解决。
+#   - 使用 GITHUB_TOKEN 推送，GitHub 不会因此再次触发 release.yml 等推送类工作流，
+#     避免把一次同步误当成一次正式发布。
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge hongfaqiu/rokbot main
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/hongfaqiu/rokbot.git
+          git fetch --no-tags upstream main
+          before="$(git rev-parse HEAD)"
+          echo "fork HEAD:     $before"
+          echo "upstream main: $(git rev-parse upstream/main)"
+          if ! git merge --no-edit upstream/main; then
+            git merge --abort || true
+            echo "::error::合并上游 main 时发生冲突，已中止合并。请在本地执行 git fetch upstream && git merge upstream/main，解决冲突并推送后再手动运行本工作流。"
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD)" = "$before" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "已是最新，无需推送。"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git log --oneline "$before"..HEAD
+          fi
+
+      - name: Push merged main
+        if: steps.merge.outputs.changed == 'true'
+        run: git push origin HEAD:main
