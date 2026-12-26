@@ -57,7 +57,8 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
   ios-swift-tests:
-    runs-on: macos-15
+    # Fork 固定使用可用的 Intel runner，避免 macOS arm64 runner 排队超时
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Run iOS Swift core tests
