@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // RokBot Fork 专属：部署后体检脚本（Fork-only post-deployment health check）。
-// 与上游 `rokbot doctor` / `host/deploy.py doctor`（部署前环境检查）互补：
+// 与上游 `rokbot doctor` / `rokbot status` 互补：
 // 本脚本在部署完成后检查“这个实例现在是不是真的健康”。
 //
 // 零依赖，Node.js 20+。在仓库根目录运行：
@@ -29,8 +29,8 @@ export const HELP = `RokBot Fork 部署体检脚本
   node scripts/fork/healthcheck.mjs [选项]
 
 选项：
-  --home <目录>       实例目录（含 .env 与 backups/）；默认 $ROKBOT_HOME 或 ~/rokbot
-  --project <名称>    Compose 项目名；默认取 .env 的 ROKBOT_PROJECT，否则 rokbot
+  --home <目录>       实例目录（含 .env / rokbot.json）；默认 $ROKBOT_HOME 或 ~/rokbot
+  --project <名称>    Docker Compose 项目名；默认 rokbot
   --timeout <毫秒>    Docker 与 HTTP 探测超时；默认 5000
   --json              输出机器可读的 JSON 报告
   --skip-docker       跳过 Docker 与容器检查（例如在另一台机器上只探测 HTTP）
@@ -38,8 +38,9 @@ export const HELP = `RokBot Fork 部署体检脚本
   -h, --help          显示本帮助
 
 检查项：
-  Node.js 版本、源码版本、实例配置、网页版地址、Docker Engine / Compose、
-  Host 容器、Box 容器、管理页可达性、网页版可达性、磁盘空间、备份新鲜度。
+  Node.js 版本、源码版本、实例配置、对外与网页版地址、Docker Engine / Compose
+  （仅 Docker 或容器 Box 模式）、Host 容器、Box 容器、管理页（/admin/）、
+  网页版（/web/）、磁盘空间、备份新鲜度。
 
 退出码：
   0  没有失败项（可能有需要注意的警告项）
@@ -85,7 +86,7 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** Parses the simple KEY=VALUE lines written by deploy.py / rokbot init. */
+/** Parses the simple KEY=VALUE lines written by rokbot init. */
 export function parseEnv(text) {
   const env = {};
   for (const raw of String(text).split(/\r?\n/)) {
@@ -121,39 +122,63 @@ export function originOf(value) {
   }
 }
 
-export function resolveSettings(env, { project } = {}) {
-  const port = Number(env.ROKBOT_PUBLIC_PORT || 18080);
-  const webPort = Number(env.ROKBOT_WEB_PUBLIC_PORT || port + 1);
-  const listen = env.ROKBOT_LISTEN_ADDRESS || '127.0.0.1';
+export function resolveSettings(env, { project, state } = {}) {
+  const declaredMode = String(state?.mode || '').toLowerCase();
+  const rawPort = env.ROKBOT_PUBLIC_PORT || env.ROKBOT_PORT || env.PORT || state?.port || 18990;
+  const port = Number(rawPort) || 18990;
+  const rawBoxMode = String(
+    env.ROKBOT_BOX_MODE || state?.boxMode || (declaredMode === 'docker' ? 'local' : 'host'),
+  ).toLowerCase();
+  const boxMode = ['none', 'disabled', 'off', 'no-box', 'nobox'].includes(rawBoxMode) ? 'none' : rawBoxMode;
+  const mode = declaredMode || (boxMode === 'local' ? 'docker' : 'native');
+  const listen = env.ROKBOT_LISTEN_ADDRESS || env.HOST || state?.listen || (mode === 'docker' ? '0.0.0.0' : '127.0.0.1');
   const host = probeHost(listen);
   const authority = host.includes(':') ? `[${host}]` : host;
-  const mode = env.ROKBOT_MODE || 'local';
+  const origin = `http://${authority}:${port}`;
+  const publicUrl = env.ROKBOT_PUBLIC_URL || state?.publicUrl || null;
+  const webPublicUrl = env.ROKBOT_WEB_PUBLIC_URL || (publicUrl ? `${String(publicUrl).replace(/\/+$/, '')}/web/` : null);
+  const expectsBox = boxMode === 'local';
   return {
-    project: project || env.ROKBOT_PROJECT || 'rokbot',
+    project: project || env.ROKBOT_COMPOSE_PROJECT || 'rokbot',
     port,
-    webPort,
     listen,
     host,
     mode,
-    publicUrl: env.ROKBOT_PUBLIC_URL || null,
-    webPublicUrl: env.ROKBOT_WEB_PUBLIC_URL || null,
-    adminProbeUrl: `http://${authority}:${port}/admin`,
-    webProbeUrl: `http://${authority}:${webPort}/web/`,
-    expectsBox: mode !== 'remote',
+    boxMode,
+    publicUrl,
+    webPublicUrl,
+    adminProbeUrl: `${origin}/admin/`,
+    webProbeUrl: `${origin}/web/`,
+    expectsBox,
+    needsDocker: mode === 'docker' || boxMode === 'local',
   };
 }
 
-export function checkWebAddress(env) {
-  const main = env.ROKBOT_PUBLIC_URL ? originOf(env.ROKBOT_PUBLIC_URL) : null;
-  const web = env.ROKBOT_WEB_PUBLIC_URL ? originOf(env.ROKBOT_WEB_PUBLIC_URL) : null;
-  if (env.ROKBOT_WEB_PUBLIC_URL && !web) {
-    return [fail('网页版地址', 'ROKBOT_WEB_PUBLIC_URL 不是合法的 HTTP(S) 地址')];
+export function checkWebAddress(env, state = null) {
+  const results = [];
+  const publicUrl = String(env.ROKBOT_PUBLIC_URL || state?.publicUrl || '').trim();
+  const webUrl = String(env.ROKBOT_WEB_PUBLIC_URL || '').trim();
+  const publicOrigin = publicUrl ? originOf(publicUrl) : null;
+  if (publicUrl && !publicOrigin) {
+    results.push(fail('对外地址', 'ROKBOT_PUBLIC_URL 不是合法的 HTTP(S) 地址'));
+  } else if (publicUrl) {
+    results.push(ok('对外地址', `使用 ${publicUrl.replace(/\/+$/, '')}`));
+  } else {
+    results.push(ok('对外地址', '未设置 ROKBOT_PUBLIC_URL，按本机监听地址访问'));
   }
-  if (main && web && main === web) {
-    return [fail('网页版地址', 'ROKBOT_WEB_PUBLIC_URL 不能与 ROKBOT_PUBLIC_URL 同源，Host 会拒绝启动')];
+  if (!webUrl) {
+    results.push(ok('网页版地址', '由 Host 在同一地址的 /web/ 提供'));
+    return results;
   }
-  if (web) return [ok('网页版地址', `使用独立地址 ${env.ROKBOT_WEB_PUBLIC_URL}`)];
-  return [ok('网页版地址', '使用独立端口（管理端口 + 1）')];
+  const webOrigin = originOf(webUrl);
+  if (!webOrigin) {
+    results.push(fail('网页版地址', 'ROKBOT_WEB_PUBLIC_URL 不是合法的 HTTP(S) 地址'));
+  } else if (publicOrigin && publicOrigin !== webOrigin) {
+    results.push(warn('网页版地址', `ROKBOT_WEB_PUBLIC_URL 与 ROKBOT_PUBLIC_URL 不同源；新版 Host 默认在 ${publicUrl.replace(/\/+$/, '')}/web/ 提供网页版，请确认反向代理配置`));
+  } else {
+    results.push(ok('网页版地址', `使用 ${webUrl}`));
+  }
+  return results;
 }
 
 function dockerRun(args, timeoutMs) {
@@ -237,11 +262,11 @@ export function evaluateContainers(containers, { expectsBox = true } = {}) {
 
   const host = byService.get('host');
   if (!host) {
-    results.push(fail('Host 容器', '未找到 Host 容器；先运行 python3 deploy.py up 或 rokbot up'));
+    results.push(fail('Host 容器', '未找到 Host 容器（rokbot-host）；先运行 rokbot up 或在实例目录执行 docker compose up -d'));
   } else if (!host.running) {
-    results.push(fail('Host 容器', `未运行（state=${host.status}${host.exitCode ? `，退出码 ${host.exitCode}` : ''}）；检查 python3 deploy.py logs 或 rokbot logs`));
+    results.push(fail('Host 容器', `未运行（state=${host.status}${host.exitCode ? `，退出码 ${host.exitCode}` : ''}）；检查 rokbot logs 或 docker compose logs host`));
   } else if (host.health === 'unhealthy') {
-    results.push(fail('Host 容器', '运行中但健康检查为 unhealthy；检查 python3 deploy.py logs 或 rokbot logs'));
+    results.push(fail('Host 容器', '运行中但健康检查为 unhealthy；检查 rokbot logs 或 docker compose logs host'));
   } else if (host.health === 'starting') {
     results.push(warn('Host 容器', '运行中，健康检查仍是 starting，稍后重试'));
   } else {
@@ -254,15 +279,15 @@ export function evaluateContainers(containers, { expectsBox = true } = {}) {
   }
 
   if (!expectsBox) {
-    results.push(ok('Box 容器', '远程 / 仅 Host 模式（ROKBOT_MODE=remote），不需要本机 Box'));
+    results.push(ok('Box 容器', '非本地 Box 模式（ROKBOT_BOX_MODE=host/remote/none），不需要本机 Box 容器'));
     return results;
   }
 
   const box = byService.get('box');
   if (!box) {
-    results.push(fail('Box 容器', '未找到执行桌面容器（Box）；确认是本地模式部署，并用 python3 deploy.py status 查看'));
+    results.push(fail('Box 容器', '未找到执行桌面容器（Box，rokbot-box）；确认是 ROKBOT_BOX_MODE=local 的 Docker 部署，并用 docker compose ps 查看'));
   } else if (!box.running) {
-    results.push(fail('Box 容器', `未运行（state=${box.status}）；检查 python3 deploy.py logs 或 rokbot logs`));
+    results.push(fail('Box 容器', `未运行（state=${box.status}）；检查 rokbot logs 或 docker compose logs box`));
   } else if (box.health === 'unhealthy') {
     results.push(fail('Box 容器', '运行中但健康检查为 unhealthy；检查日志'));
   } else if (box.health === 'starting') {
@@ -289,6 +314,8 @@ export async function probeHttp(url, timeoutMs = 5000) {
   }
 }
 
+const WEB_HINT = '确认已构建 @rokbot/web-ui 并正确设置 ROKBOT_WEB_DIST（源码构建：pnpm --filter @rokbot/web-ui build；或使用带 Web UI 的官方 Docker 镜像 / 完整 Host 独立包）';
+
 export function evaluateHttp(admin, web) {
   const results = [];
   if (admin.error) {
@@ -300,9 +327,9 @@ export function evaluateHttp(admin, web) {
   }
 
   if (web.error) {
-    results.push(warn('网页版', `无法访问 ${web.url}（${web.error}）；网页版可能尚未安装，运行 node web/patchers/patch.mjs --upload <Host 地址>`));
+    results.push(warn('网页版', `无法访问 ${web.url}（${web.error}）；网页版可能尚未构建或 Host 未挂载 web-dist；${WEB_HINT}`));
   } else if (web.status === 404) {
-    results.push(warn('网页版', `${web.url} 返回 404，网页版界面包尚未上传；运行 node web/patchers/patch.mjs --upload <Host 地址>`));
+    results.push(warn('网页版', `${web.url} 返回 404，网页版静态资源不可用；${WEB_HINT}`));
   } else if (web.ok || [301, 302, 307, 308].includes(web.status)) {
     results.push(ok('网页版', `${web.url} 可访问（HTTP ${web.status}）`));
   } else {
@@ -329,7 +356,7 @@ export function checkDisk(directory) {
 export function checkBackup(home, project, now = Date.now()) {
   const dir = path.join(home, 'backups');
   if (!existsSync(dir)) {
-    return warn('数据备份', `尚无备份目录 ${dir}；运行 python3 deploy.py backup 创建第一份备份`);
+    return warn('数据备份', `尚无备份目录 ${dir}；新版未内置完整数据备份命令：Docker 部署请定期备份 host-data 卷，或在 /admin/ 的“备份与恢复”中导出 JSON 配置备份`);
   }
   let entries;
   try {
@@ -348,14 +375,14 @@ export function checkBackup(home, project, now = Date.now()) {
     .filter(entry => entry.mtimeMs > 0)
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
   if (!backups.length) {
-    return warn('数据备份', `在 ${dir} 下没有找到项目 ${project} 的备份；运行 python3 deploy.py backup`);
+    return warn('数据备份', `在 ${dir} 下没有找到项目 ${project} 的备份；Docker 部署请备份 host-data 卷，或在 /admin/ 导出 JSON 配置备份`);
   }
   const latest = backups[0];
   const ageDays = Math.max(0, Math.floor((now - latest.mtimeMs) / 86_400_000));
   const label = `最近备份 ${latest.name}（${ageDays} 天前，共 ${backups.length} 份）`;
   if (!latest.hasManifest) return warn('数据备份', `${label} 缺少 manifest.json，恢复前请确认备份是否完整`);
-  if (ageDays > 30) return warn('数据备份', `${label}，已超过 30 天；尽快运行 python3 deploy.py backup`);
-  if (ageDays > 14) return warn('数据备份', `${label}，建议尽快做一次新备份（python3 deploy.py backup）`);
+  if (ageDays > 30) return warn('数据备份', `${label}，已超过 30 天；尽快创建新备份`);
+  if (ageDays > 14) return warn('数据备份', `${label}，建议尽快做一次新备份`);
   return ok('数据备份', label);
 }
 
@@ -368,10 +395,27 @@ function checkRepoInfo() {
   return ok('源码版本', `${branch} @ ${head.stdout.trim()}`);
 }
 
+export function readState(home) {
+  const file = path.join(home, 'rokbot.json');
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runHealthcheck(opts = {}) {
   const home = path.resolve(expandHome(opts.home || process.env.ROKBOT_HOME || path.join(os.homedir(), 'rokbot')));
   const timeoutMs = opts.timeoutMs || 5000;
   const envPath = path.join(home, '.env');
+  const statePath = path.join(home, 'rokbot.json');
+  const composePath = path.join(home, 'docker-compose.yml');
+  const savedState = readState(home);
+  const hasEnv = existsSync(envPath);
+  const hasCompose = existsSync(composePath);
+  const fallbackState = savedState || (hasCompose ? { mode: 'docker' } : null);
   const results = [];
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
@@ -381,28 +425,38 @@ export async function runHealthcheck(opts = {}) {
   const repoInfo = checkRepoInfo();
   if (repoInfo) results.push(repoInfo);
 
-  if (!existsSync(envPath)) {
-    results.push(fail('实例配置', `找不到 ${envPath}；先运行 python3 deploy.py init 创建实例，或用 --home 指定实例目录`));
+  if (!hasEnv && !fallbackState) {
+    results.push(fail('实例配置', `找不到 ${envPath}、${statePath} 或 ${composePath}；先运行 npx rokbot init 创建实例，或用 --home 指定实例目录`));
     return { ok: false, home, project: opts.project || 'rokbot', generatedAt: new Date().toISOString(), results };
   }
 
-  const env = parseEnv(readFileSync(envPath, 'utf8'));
-  const settings = resolveSettings(env, { project: opts.project });
-  results.push(ok('实例配置', `已读取 ${envPath}（项目 ${settings.project}）`));
-  if (!env.ROKBOT_PUBLIC_PORT) {
-    results.push(warn('公开端口', '未设置 ROKBOT_PUBLIC_PORT，按默认 18080 处理'));
+  const env = hasEnv ? parseEnv(readFileSync(envPath, 'utf8')) : {};
+  const settings = resolveSettings(env, { project: opts.project, state: fallbackState });
+  if (hasEnv) {
+    results.push(ok('实例配置', `已读取 ${envPath}（项目 ${settings.project}，模式 ${settings.mode} / Box ${settings.boxMode}）`));
+  } else if (savedState) {
+    results.push(warn('实例配置', `未找到 ${envPath}，已读取 ${statePath}（项目 ${settings.project}，模式 ${settings.mode} / Box ${settings.boxMode}）`));
+  } else {
+    results.push(warn('实例配置', `未找到 ${envPath} 与 ${statePath}，按 ${composePath} 的 Docker Compose 部署检查（项目 ${settings.project}）`));
   }
-  results.push(...checkWebAddress(env));
+  if (!env.ROKBOT_PUBLIC_PORT && !env.ROKBOT_PORT && !env.PORT && !savedState?.port) {
+    results.push(warn('公开端口', '未设置 ROKBOT_PUBLIC_PORT / PORT，按默认 18990 处理'));
+  }
+  results.push(...checkWebAddress(env, savedState));
 
-  const docker = checkDocker({ skipDocker: Boolean(opts.skipDocker), timeoutMs });
-  results.push(...docker.results);
-  if (docker.available) {
-    const inspected = inspectContainers(settings.project, Math.max(timeoutMs, 10_000));
-    if (inspected.error) {
-      results.push(fail('容器列表', `无法读取项目 ${settings.project} 的容器：${inspected.error}`));
-    } else {
-      results.push(...evaluateContainers(inspected.containers, { expectsBox: settings.expectsBox }));
+  if (settings.needsDocker) {
+    const docker = checkDocker({ skipDocker: Boolean(opts.skipDocker), timeoutMs });
+    results.push(...docker.results);
+    if (docker.available) {
+      const inspected = inspectContainers(settings.project, Math.max(timeoutMs, 10_000));
+      if (inspected.error) {
+        results.push(fail('容器列表', `无法读取项目 ${settings.project} 的容器：${inspected.error}`));
+      } else {
+        results.push(...evaluateContainers(inspected.containers, { expectsBox: settings.expectsBox }));
+      }
     }
+  } else {
+    results.push(ok('Docker', `当前部署（${settings.mode} / ${settings.boxMode}）无需本机 Docker`));
   }
 
   if (opts.skipHttp) {

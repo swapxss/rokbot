@@ -7,25 +7,25 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   checkBackup, checkWebAddress, evaluateContainers, evaluateHttp, formatResults,
-  parseArgs, parseEnv, probeHost, resolveSettings,
+  parseArgs, parseEnv, probeHost, readState, resolveSettings,
 } from './healthcheck.mjs';
 
 test('parseEnv 解析引号、注释、空行与非法键', () => {
   const env = parseEnv([
     '# comment',
     '',
-    'ROKBOT_PUBLIC_PORT=18080',
-    'ROKBOT_PUBLIC_URL="http://127.0.0.1:18080"',
-    "ROKBOT_MODE='local'",
-    'ROKBOT_WEB_PUBLIC_URL=http://127.0.0.1:18081',
+    'ROKBOT_PUBLIC_PORT=18990',
+    'ROKBOT_PUBLIC_URL="http://127.0.0.1:18990"',
+    "ROKBOT_BOX_MODE='local'",
+    'ROKBOT_WEB_PUBLIC_URL=http://127.0.0.1:18990/web/',
     'not a key=value',
     '=novalue',
   ].join('\r\n'));
   assert.deepEqual(env, {
-    ROKBOT_PUBLIC_PORT: '18080',
-    ROKBOT_PUBLIC_URL: 'http://127.0.0.1:18080',
-    ROKBOT_MODE: 'local',
-    ROKBOT_WEB_PUBLIC_URL: 'http://127.0.0.1:18081',
+    ROKBOT_PUBLIC_PORT: '18990',
+    ROKBOT_PUBLIC_URL: 'http://127.0.0.1:18990',
+    ROKBOT_BOX_MODE: 'local',
+    ROKBOT_WEB_PUBLIC_URL: 'http://127.0.0.1:18990/web/',
   });
 });
 
@@ -37,81 +37,136 @@ test('probeHost 把通配监听地址映射到回环地址', () => {
   assert.equal(probeHost(''), '127.0.0.1');
 });
 
-test('resolveSettings 计算默认端口、网页版端口与探测地址', () => {
-  const settings = resolveSettings({ ROKBOT_LISTEN_ADDRESS: '0.0.0.0', ROKBOT_PUBLIC_PORT: '18090', ROKBOT_PROJECT: 'family' });
-  assert.equal(settings.project, 'family');
-  assert.equal(settings.port, 18090);
-  assert.equal(settings.webPort, 18091);
-  assert.equal(settings.adminProbeUrl, 'http://127.0.0.1:18090/admin');
-  assert.equal(settings.webProbeUrl, 'http://127.0.0.1:18091/web/');
-  assert.equal(settings.expectsBox, true);
-});
-
-test('resolveSettings 处理 IPv6 监听地址与远程模式', () => {
-  const settings = resolveSettings({ ROKBOT_LISTEN_ADDRESS: '::', ROKBOT_PUBLIC_PORT: '18080', ROKBOT_MODE: 'remote' }, { project: 'demo' });
-  assert.equal(settings.project, 'demo');
-  assert.equal(settings.adminProbeUrl, 'http://[::1]:18080/admin');
-  assert.equal(settings.webProbeUrl, 'http://[::1]:18081/web/');
+test('resolveSettings 计算默认端口、同源探测地址与 native/host 模式', () => {
+  const settings = resolveSettings({ ROKBOT_LISTEN_ADDRESS: '0.0.0.0', ROKBOT_PUBLIC_PORT: '18990' });
+  assert.equal(settings.project, 'rokbot');
+  assert.equal(settings.port, 18990);
+  assert.equal(settings.mode, 'native');
+  assert.equal(settings.boxMode, 'host');
   assert.equal(settings.expectsBox, false);
+  assert.equal(settings.needsDocker, false);
+  assert.equal(settings.adminProbeUrl, 'http://127.0.0.1:18990/admin/');
+  assert.equal(settings.webProbeUrl, 'http://127.0.0.1:18990/web/');
 });
 
-test('checkWebAddress 拒绝同源网页版地址', () => {
-  const results = checkWebAddress({
-    ROKBOT_PUBLIC_URL: 'https://bot.example.com',
-    ROKBOT_WEB_PUBLIC_URL: 'https://BOT.example.com:443/',
+test('resolveSettings 从 rokbot.json 读取 Docker 部署的端口、模式与公开地址', () => {
+  const settings = resolveSettings({}, {
+    state: { mode: 'docker', port: 18995, publicUrl: 'https://bot.example.com' },
   });
-  assert.equal(results[0].status, 'fail');
+  assert.equal(settings.mode, 'docker');
+  assert.equal(settings.port, 18995);
+  assert.equal(settings.boxMode, 'local');
+  assert.equal(settings.expectsBox, true);
+  assert.equal(settings.needsDocker, true);
+  assert.equal(settings.publicUrl, 'https://bot.example.com');
+  assert.equal(settings.webPublicUrl, 'https://bot.example.com/web/');
+  assert.equal(settings.adminProbeUrl, 'http://127.0.0.1:18995/admin/');
+  assert.equal(settings.webProbeUrl, 'http://127.0.0.1:18995/web/');
+  assert.equal(resolveSettings({}).port, 18990);
 });
 
-test('checkWebAddress 接受独立网页版地址与默认端口', () => {
-  const separate = checkWebAddress({
+test('resolveSettings 处理 IPv6 监听地址、remote 与 none（含别名）', () => {
+  const remote = resolveSettings({
+    ROKBOT_LISTEN_ADDRESS: '::', ROKBOT_PUBLIC_PORT: '18990', ROKBOT_BOX_MODE: 'remote',
+  }, { project: 'demo' });
+  assert.equal(remote.project, 'demo');
+  assert.equal(remote.adminProbeUrl, 'http://[::1]:18990/admin/');
+  assert.equal(remote.webProbeUrl, 'http://[::1]:18990/web/');
+  assert.equal(remote.expectsBox, false);
+  assert.equal(remote.needsDocker, false);
+
+  for (const alias of ['none', 'disabled', 'off', 'no-box', 'nobox']) {
+    const settings = resolveSettings({ ROKBOT_BOX_MODE: alias });
+    assert.equal(settings.boxMode, 'none');
+    assert.equal(settings.expectsBox, false);
+    assert.equal(settings.needsDocker, false);
+  }
+  assert.equal(resolveSettings({ ROKBOT_BOX_MODE: 'local' }).needsDocker, true);
+});
+
+test('checkWebAddress 接受同源 /web/ 与未设置的情况，并拒绝非法地址', () => {
+  const sameOrigin = checkWebAddress({
+    ROKBOT_PUBLIC_URL: 'https://bot.example.com',
+    ROKBOT_WEB_PUBLIC_URL: 'https://BOT.example.com:443/web/',
+  });
+  assert.deepEqual(sameOrigin.map(result => result.status), ['ok', 'ok']);
+
+  const implicit = checkWebAddress({ ROKBOT_PUBLIC_URL: 'https://bot.example.com' });
+  assert.deepEqual(implicit.map(result => result.status), ['ok', 'ok']);
+
+  const fromState = checkWebAddress({}, { publicUrl: 'https://bot.example.com' });
+  assert.equal(fromState[0].status, 'ok');
+  assert.match(fromState[0].message, /bot\.example\.com/);
+
+  const invalidWeb = checkWebAddress({ ROKBOT_WEB_PUBLIC_URL: 'not a url' });
+  assert.equal(invalidWeb.filter(result => result.status === 'fail').length, 1);
+
+  const invalidPublic = checkWebAddress({ ROKBOT_PUBLIC_URL: 'ftp://bot.example.com' });
+  assert.equal(invalidPublic[0].status, 'fail');
+});
+
+test('checkWebAddress 对分源网页版地址给出注意', () => {
+  const results = checkWebAddress({
     ROKBOT_PUBLIC_URL: 'https://bot.example.com',
     ROKBOT_WEB_PUBLIC_URL: 'https://web.example.com',
   });
-  assert.equal(separate[0].status, 'ok');
-  const implicit = checkWebAddress({ ROKBOT_PUBLIC_URL: 'https://bot.example.com' });
-  assert.equal(implicit[0].status, 'ok');
-  const invalid = checkWebAddress({ ROKBOT_WEB_PUBLIC_URL: 'not a url' });
-  assert.equal(invalid[0].status, 'fail');
-});
-
-test('evaluateContainers 报告 Host 与 Box 的运行与健康状态', () => {
-  const healthy = evaluateContainers([
-    { name: 'rokbot-host-1', service: 'host', running: true, status: 'running', health: 'healthy', restarts: 0 },
-    { name: 'rokbot-box-1', service: 'box', running: true, status: 'running', health: 'healthy', restarts: 0 },
-  ]);
-  assert.deepEqual(healthy.map(result => result.status), ['ok', 'ok']);
-
-  const unhealthy = evaluateContainers([
-    { name: 'rokbot-host-1', service: 'host', running: true, status: 'running', health: 'unhealthy', restarts: 2 },
-    { name: 'rokbot-box-1', service: 'box', running: false, status: 'exited', exitCode: 1, restarts: 0 },
-  ]);
-  assert.equal(unhealthy.filter(result => result.status === 'fail').length, 2);
-  assert.equal(unhealthy.filter(result => result.status === 'warn').length, 1);
-});
-
-test('evaluateContainers 在远程模式下不要求 Box', () => {
-  const results = evaluateContainers([
-    { name: 'rokbot-host-1', service: 'host', running: true, status: 'running', health: 'healthy', restarts: 0 },
-  ], { expectsBox: false });
-  assert.deepEqual(results.map(result => result.status), ['ok', 'ok']);
-});
-
-test('evaluateHttp 把网页版 404 视为尚未安装的警告', () => {
-  const results = evaluateHttp(
-    { url: 'http://127.0.0.1:18080/admin', status: 200, ok: true },
-    { url: 'http://127.0.0.1:18081/web/', status: 404, ok: true },
-  );
   assert.equal(results[0].status, 'ok');
   assert.equal(results[1].status, 'warn');
 });
 
+test('evaluateContainers 报告 Host 与 Box 的运行与健康状态', () => {
+  const healthy = evaluateContainers([
+    { name: 'rokbot-host', service: 'host', running: true, status: 'running', health: 'healthy', restarts: 0 },
+    { name: 'rokbot-box', service: 'box', running: true, status: 'running', health: 'healthy', restarts: 0 },
+  ]);
+  assert.deepEqual(healthy.map(result => result.status), ['ok', 'ok']);
+
+  const unhealthy = evaluateContainers([
+    { name: 'rokbot-host', service: 'host', running: true, status: 'running', health: 'unhealthy', restarts: 2 },
+    { name: 'rokbot-box', service: 'box', running: false, status: 'exited', exitCode: 1, restarts: 0 },
+  ]);
+  assert.equal(unhealthy.filter(result => result.status === 'fail').length, 2);
+  assert.equal(unhealthy.filter(result => result.status === 'warn').length, 1);
+  assert.ok(unhealthy.every(result => !String(result.message).includes('deploy.py')));
+});
+
+test('evaluateContainers 在非本地 Box 模式下不要求 Box', () => {
+  const results = evaluateContainers([
+    { name: 'rokbot-host', service: 'host', running: true, status: 'running', health: 'healthy', restarts: 0 },
+  ], { expectsBox: false });
+  assert.deepEqual(results.map(result => result.status), ['ok', 'ok']);
+  assert.match(results[1].message, /不需要本机 Box/);
+});
+
+test('evaluateHttp 把网页版 404 视为尚未构建的警告', () => {
+  const results = evaluateHttp(
+    { url: 'http://127.0.0.1:18990/admin/', status: 200, ok: true },
+    { url: 'http://127.0.0.1:18990/web/', status: 404, ok: true },
+  );
+  assert.equal(results[0].status, 'ok');
+  assert.equal(results[1].status, 'warn');
+  assert.match(results[1].message, /@rokbot\/web-ui/);
+});
+
 test('evaluateHttp 报告管理页不可达', () => {
   const results = evaluateHttp(
-    { url: 'http://127.0.0.1:18080/admin', error: 'ECONNREFUSED' },
-    { url: 'http://127.0.0.1:18081/web/', error: 'ECONNREFUSED' },
+    { url: 'http://127.0.0.1:18990/admin/', error: 'ECONNREFUSED' },
+    { url: 'http://127.0.0.1:18990/web/', error: 'ECONNREFUSED' },
   );
   assert.deepEqual(results.map(result => result.status), ['fail', 'warn']);
+});
+
+test('readState 读取 rokbot.json 并忽略缺失或损坏的文件', () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'rokbot-state-'));
+  try {
+    assert.equal(readState(home), null);
+    writeFileSync(path.join(home, 'rokbot.json'), JSON.stringify({ mode: 'docker', port: 18990 }));
+    assert.deepEqual(readState(home), { mode: 'docker', port: 18990 });
+    writeFileSync(path.join(home, 'rokbot.json'), '{not json');
+    assert.equal(readState(home), null);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('checkBackup 识别最近备份、过期备份与缺失备份', () => {

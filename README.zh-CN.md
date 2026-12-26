@@ -1,0 +1,159 @@
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/zh-CN/banner-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/zh-CN/banner-light.png" />
+    <img src="docs/assets/screenshots/zh-CN/banner-light.png" alt="RokBot — 私有化多 Bot 协作 AI 工作空间" width="100%" />
+  </picture>
+
+  <p>
+    <a href="README.md">English</a> ·
+    <strong>简体中文</strong> ·
+    <a href="README.zh-TW.md">繁體中文</a> ·
+    <a href="README.ja.md">日本語</a> ·
+    <a href="README.ko.md">한국어</a>
+  </p>
+
+  <p>
+    <a href="https://rokbot.cosfoc.com"><img src="https://img.shields.io/badge/Website-rokbot.cosfoc.com-0A84FF?style=flat-square" alt="官方网站" /></a>
+    <a href="https://github.com/hongfaqiu/rokbot/releases/latest"><img src="https://img.shields.io/badge/Releases-完整安装包-111111?style=flat-square" alt="GitHub Releases" /></a>
+    <a href="https://testflight.apple.com/join/fkxkCeAz"><img src="https://img.shields.io/badge/TestFlight-iOS%20公测-0A84FF?style=flat-square" alt="iOS TestFlight 公测" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later%20%2B%20No%20Claude-111111?style=flat-square" alt="License" /></a>
+    <a href="LICENSE#no-claude-exclusion-rider"><img src="https://img.shields.io/badge/Rider-No%20Claude-DC2626?style=flat-square" alt="No Claude Rider" /></a>
+    <img src="https://img.shields.io/badge/Platforms-Web%20%7C%20macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-0A84FF?style=flat-square" alt="Platforms" />
+  </p>
+</div>
+
+<h3 align="center">把一支「长在自己服务器上的 AI 团队」装进口袋——会思考、会动手、自带云电脑、全端原生丝滑。</h3>
+
+**RokBot** 不是又一个聊天壳子，而是一套完整自研、可私有部署的 **多 Bot 协作 AI 操作系统**。给每个 Bot 分配独立身份、持久化的 Markdown 记忆、专属大模型路由（支持 **API Key + OAuth 免重启热切 + 最多 12 级备用**）与按需选配的 Linux 沙箱云电脑——然后用打磨到 **Grok Bot 水准**的 **Web、macOS、Windows、Linux、iOS（SwiftUI）与 Android（Jetpack Compose）** 原生六端，随时随地协作、语音通话、接管屏幕、审批高危操作。
+
+> **3 种方式立刻体验**
+> - 🌐 **零安装在线演示**：[rokbot.cosfoc.com](https://rokbot.cosfoc.com) 直接体验真实桌面端与移动端工作台
+> - ⚡ **一行命令全屏 TUI**：`npx rokbot`（零依赖，向导式管理部署、模型、Bot、Box 模式与 Tailcat）
+> - 🐳 **Docker Compose 一键部署**：`cd box && docker compose up -d --build`（Host + Linux 桌面沙箱）
+
+---
+
+## 产品演示
+
+<div align="center">
+  <a href="https://rokbot.cosfoc.com/media/rokbot-intro-zh.mp4?v=0.1.25-studio2">
+    <img src="docs/assets/intro-poster-zh.png" alt="点击播放 RokBot 1080p 中文产品宣传片（1:31）" width="90%" />
+  </a>
+  <p><strong>▶ 点击上方封面立即播放 1080p 宣传片</strong> — <a href="https://rokbot.cosfoc.com/media/rokbot-intro-zh.mp4?v=0.1.25-studio2">中文版 (1:31)</a> · <a href="https://rokbot.cosfoc.com/media/rokbot-intro.mp4?v=0.1.25-studio2">English (1:32)</a> · <a href="https://rokbot.cosfoc.com/#video">官网播放页</a></p>
+</div>
+
+| 桌面端工作台 | 移动端原生体验 |
+| :---: | :---: |
+| <img src="docs/assets/demo.webp" alt="RokBot 桌面端演示" width="540" /> | <img src="docs/assets/demo-mobile.webp" alt="RokBot 移动端演示" width="215" /> |
+
+*实机录制：多角色 Bot（`Nova`、`Atlas`、`Pixel`、`Scout`）、交互表单卡片、代码高亮、OAuth 模型路由与统一插件市场。*
+
+<details>
+<summary>更多界面截图（桌面端、移动端、画布、用量分析与插件市场）</summary>
+
+| 桌面端工作台 | 移动端对话 | 移动端 Bot 列表 |
+| :---: | :---: | :---: |
+| <img src="docs/assets/screenshots/zh-CN/desktop-chat.webp" width="380" alt="桌面端工作台（简体中文）" /> | <img src="docs/assets/screenshots/zh-CN/mobile-chat.webp" width="175" alt="移动端对话（简体中文）" /> | <img src="docs/assets/screenshots/zh-CN/mobile-workspace.webp" width="175" alt="移动端 Bot 列表（简体中文）" /> |
+
+| 交互式画布 | 模型用量分析 | 插件市场 |
+| :---: | :---: | :---: |
+| <img src="docs/assets/screenshots/zh-CN/canvas-share.webp" width="260" alt="交互式画布（简体中文）" /> | <img src="docs/assets/screenshots/zh-CN/usage-analytics.webp" width="260" alt="模型用量分析（简体中文）" /> | <img src="docs/assets/screenshots/zh-CN/plugins-marketplace.webp" width="260" alt="插件市场（简体中文）" /> |
+
+</details>
+
+---
+
+## 为什么你会爱上 RokBot？
+
+- **🤖 真正会协作的多 Bot 团队与持久记忆**：灵动有机轮廓头像、群聊 `@mention` 委派、人类可读的 Markdown 记忆（`profile.md` + `log/*.md`）、主动关怀提醒与无损上下文压缩。
+- **🖥️ 有手有眼，真能干活的沙箱云电脑（`boxd`）**：隔离的 Debian Linux 桌面容器，内置 Chromium/Playwright、最多 **8 个并发 Fork 桌面**与全端触控 **noVNC 实时接管**，搭配审批卡片、保险箱隔离与自动审查。
+- **📄 进程内矢量 PDF & 零截图浏览器**：内置 **VMPrint** 直接生成出版级中英文矢量 PDF（**No-Box 模式同样可用**）；可选 **Oasis** 解锁 L1 零截图浏览（0 视觉 Token），按「搜索 → Oasis → 云端 Chromium → 桌面 GUI」自动升级调度。
+- **🔀 任意大模型，OAuth 免重启热切 + 12 级容灾备用**：混用 API Key 与 **OAuth 直接登录**（OpenAI、Claude、Gemini、GitHub Copilot、Qwen 及自定义端点），按 Bot **免重启即时切换**并实时统计 Token 与费用。
+- **📱 全六端真正原生打磨，告别粗糙网页套壳**：**Web**、**Electron 桌面端**、**原生 SwiftUI iOS** 与 **原生 Jetpack Compose Android** 共享统一协议与设计令牌，内置 **38 种语言**、震动反馈与 Cloudflare R2 CDN **`RBDELTA1` 增量 OTA**。
+- **🎙️ 实时语音、交互画布与代码工作台**：低延迟 VAD 语音通话与气泡内转写、可分享的 HTML/JS **交互式画布（Canvas）**，以及内置 **Coding Workbench**（Codex / Claude Code + Git Diff）。
+- **🧩 热插拔插件平台 v2 & `agy-remote`**：支持第三方 HTTPS 注册表、热重载、**热覆盖内置插件（一键恢复）**与**跨插件自动唤醒 Bot 触发器**；官方 **`agy-remote`** 将本机 Antigravity 桌面端深度桥接到对话内。
+- **🔐 零公网暴露 Tailcat 穿透 + `npx rokbot` TUI**：原生加密 P2P 内网穿透（扫码配对，免公网 IP 与端口映射），搭配零依赖全屏终端界面一站搞定部署、模型、Bot 与诊断。
+
+---
+
+## 4 种弹性部署模式
+
+RokBot 的控制面（`@rokbot/host`）与执行面（`box`）彻底解耦，从 1C512M 轻量小鸡到多机算力集群都能优雅运行。**所有核心 AI 能力在 4 种模式下 100% 完整可用**，并支持按 Bot 实时混搭切换。
+
+| 模式（`ROKBOT_BOX_MODE`） | 最低 / 推荐配置 | 执行能力 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **容器 Box**（`local`，默认） | `2C/4G` · 推荐 `4C/8G+` | 完整隔离 Linux Shell、GUI、Chromium/Playwright、noVNC、最多 8 个 Fork 桌面 | 大多数个人自托管与团队环境 |
+| **宿主机模式**（`host`） | `1C/512M–1G` · 推荐 `2C/2G+` | 直连宿主机工具链（免 Docker，默认工作区白名单与环境变量脱敏） | Mac mini / 闲置电脑 / 免 Docker 环境 |
+| **远程 Box 池**（`remote`） | Host `1C/512M` + Box `2C/4G+` | 通过内网 / Tailcat 调度 1 台或多台远程 `boxd`，能力与容器 Box 一致 | 低价 VPS 常驻 + 高性能主力机 / 多租户 |
+| **No-Box 模式**（`none`） | `1C/512M` · 推荐 `1C/1G` | 关闭服务端云端执行；已配对的 RokBot 桌面端仍可执行授权本地工具 | 超低配 VPS / 纯对话、语音与画布协作 |
+
+内存参考、安全护栏、环境变量与远程 Box 注册详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
+---
+
+## 同类产品对比
+
+基于公开文档与产品定位的客观对比（截至 2026 年 12 月）：
+
+| 维度 | **RokBot** | **Grok Bot** | **Rakazo** | **OpenBot** *(CopilotKit)* | **OpenClaw** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **部署与数据主权** | 自托管（**4 种弹性模式**） | 仅云端 SaaS | 自托管（Docker）/ 云端 | 本机 / Docker / K8s / 云端 | 自托管（本机 / VPS） |
+| **多 Bot 与记忆** | 独立角色、群聊与 Markdown 记忆 | 多 Bot 并行与委派 | 角色模板与共享记忆 | 结构化团队与频道 | 会话路由与 Markdown |
+| **沙箱云电脑** | `boxd` Linux GUI + **noVNC** + **8 Fork** | 持久云端虚拟机 | Docker / E2B / Daytona | 沙箱浏览器与 Shell | 宿主机 / 容器 Shell |
+| **全端原生与体验打磨** | **六端真原生** · **对齐 Grok Bot 水准** · **成熟 SwiftUI & Compose** | 消费级标杆 + Slack/Teams/X | 移动端体验仍较粗糙 | 移动端体验仍较粗糙 | 依赖第三方聊天软件 + Web/CLI |
+| **模型路由与 OAuth** | API Key + **OAuth 热切 + 12 级备用** | 封闭（仅 xAI） | BYOM（API Key + Ollama） | BYOM + 订阅接入 + AG-UI | BYOM（API Key + Ollama） |
+| **语音、画布与矢量 PDF** | 实时语音、交互画布、**进程内 VMPrint PDF** 与可选 **Oasis** 零截图 | 原生语音、有限画布、云端导出 | 可插拔 TTS/STT、Artifacts、MD 导出 | 多模态语音、GenUI、常规浏览器 | 依赖渠道 / 插件 / 脚本 |
+| **热插拔插件与触发器** | **插件平台 v2** — 热重载、热覆盖、唤醒 Bot 触发器与 `agy-remote` RPC | 闭源集成 | MCP 与应用连接器 | MCP、Composio 与 AG-UI | 20+ 消息渠道与技能 |
+| **内网穿透与 OTA** | **Tailcat 扫码穿透** & **`RBDELTA1` 增量 OTA**（Cloudflare CDN） | 云端托管与自动更新 | 用户自配 / 常规发版 | 用户自配 / 常规发版 | 用户自配 / 手动拉取 |
+| **定价与许可证** | 免费自托管（`AGPL-3.0-or-later + No Claude`）/ 可选商业授权 | 付费订阅（闭源） | 免费自托管 / 云端 `$15–$199+/月`（Apache-2.0） | 核心免费 / 云端 `~$5/月起`（MIT） | 免费自托管（开源） |
+
+---
+
+## 快速开始
+
+**下载与入口**：[官方网站与在线演示](https://rokbot.cosfoc.com) · [GitHub Releases 安装包](https://github.com/hongfaqiu/rokbot/releases/latest) · [iOS TestFlight 公测](https://testflight.apple.com/join/fkxkCeAz) · [Cloudflare R2 增量更新站](https://updates.rokbot.cosfoc.com/)
+
+### 方式一：零克隆 `npx rokbot` 全屏 TUI（推荐）
+
+```bash
+npx rokbot                                               # 打开交互式全屏 TUI
+npx rokbot init --mode native --box-mode host --start    # 宿主机模式（免 Docker）
+npx rokbot init --mode native --box-mode none --start    # 超轻量 No-Box（1C/512M–1G）
+npx rokbot init --mode docker --box-mode local --start   # Docker 全功能容器 Box
+```
+
+### 方式二：Docker Compose 一键部署（Host + Box）
+
+```bash
+cd box && docker compose up -d --build
+```
+
+默认工作台与管理后台：`http://127.0.0.1:18990`（`/web/`、`/admin/`）。从旧版 Docker / 离线备份包零停机迁移见 [docs/MIGRATION.md](docs/MIGRATION.md)。
+
+端口、环境变量、Tailcat 与远程 Box 配置见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)；源码构建与客户端签名见 [docs/CLIENTS.md](docs/CLIENTS.md)。
+
+---
+
+## 文档导航
+
+- [系统架构说明](docs/ARCHITECTURE.md) · [服务端部署与运维（4 种模式）](docs/DEPLOYMENT.md) · [旧版 Host 迁移指南](docs/MIGRATION.md)
+- [全端客户端构建与签名](docs/CLIENTS.md) · [插件系统与开发指南](docs/PLUGINS.md)
+- [API 契约规范](spec/API_CONTRACT.md) · [交互设计规范](spec/UX_SPEC.md)
+- [安全政策](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
+
+---
+
+## 许可证
+
+Copyright © 2026 RokBot contributors.
+
+本项目基于 **[GNU AGPL-3.0-or-later + No Claude Exclusion Rider](LICENSE)**（`LicenseRef-AGPL-3.0-or-later-NoClaude`，[GNU AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html)）发布，允许免费使用、自托管（含团队与企业内部自用）、修改与分享；分发或对外提供网络服务时，须按相同条款（含 No Claude Exclusion Rider）开源对应源码。如需免除 AGPL 传染义务的商业授权，请通过仓库主页联系版权人。
+
+> **分支说明：** 当前 `main` 分支代码为 100% 自研并适用上述协议；归档分支 `legacy-main` 保留其原有历史协议。
+
+---
+
+## 友情链接
+
+- [**LINUX DO**](https://linux.do) — 新的理想型技术社区

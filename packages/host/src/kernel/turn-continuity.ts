@@ -1,0 +1,676 @@
+import type { TolerantTranscriptEntry } from '@rokbot/protocol';
+import type { EventBus } from '../events/bus.js';
+import type { HostDatabase } from '../storage/db.js';
+import { uuid } from '../util/ids.js';
+
+/**
+ * Restart-safe tracking of interrupted turns and background work, plus startup recovery.
+ *
+ * Ported and trimmed from `host/runtime/background-recovery.mjs`, backed by
+ * `host-native`'s SQLite JSON scope (`pending_work_ledger`).
+ */
+
+export const PENDING_WORK_SCOPE = 'pending_work_ledger';
+export const DEFAULT_STALL_MS = 15 * 60_000;
+export const DEFAULT_WATCHDOG_TICK_MS = 60_000;
+export const DEFAULT_MAX_STALL_NOTICES = 3;
+export const DEFAULT_MAX_RESUME_ATTEMPTS = 3;
+export const DEFAULT_STALE_MS = 48 * 60 * 60_000;
+
+export type PendingWorkKind = 'turn' | 'subagent' | 'shell';
+
+export interface PendingWorkEntry {
+  agentId: string;
+  kind: PendingWorkKind;
+  workId: string;
+  title: string;
+  prompt?: string;
+  userId?: string;
+  role?: 'parent' | 'automation' | 'subagent';
+  resumeAttempts?: number;
+  subagentType?: string;
+  status: 'running' | 'settled';
+  hostBootId: string;
+  markedAtMs: number;
+  startedAtMs: number;
+  lastProgressAtMs: number;
+  lastSeenAtMs: number;
+  toolCallCount?: number;
+  lastActivity?: string;
+  interruptedAtMs?: number;
+  interruptedReason?: string;
+  stallNotices?: number;
+  nextStallNoticeAtMs?: number;
+}
+
+interface PendingWorkFileState {
+  version: 1;
+  heartbeatAtMs?: number;
+  pending: PendingWorkEntry[];
+}
+
+function workKey(agentId: string, kind: PendingWorkKind, workId: string): string {
+  return `${agentId}\0${kind}\0${workId}`;
+}
+
+function clip(text: unknown, max: number): string {
+  const s = String(text ?? '').trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+export function formatWorkDuration(ms: number): string {
+  const value = Math.max(0, Math.round(Number(ms) || 0));
+  const minutes = Math.floor(value / 60_000);
+  if (minutes < 1) return `${Math.max(1, Math.round(value / 1000))}s`;
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ${minutes % 60} min`;
+  return `${Math.floor(hours / 24)} days ${hours % 24} h`;
+}
+
+export type InterruptedNoticeType = 'interrupted' | 'stale' | 'stall' | 'vanished';
+
+/** Human- and model-readable recovery notice for an interrupted or stalled piece of work. */
+export function describeInterruptedWork(
+  entry: PendingWorkEntry,
+  notice: { type: InterruptedNoticeType; atMs?: number; idleMs?: number; elapsedMs?: number; reason?: string },
+  now = Date.now(),
+): string {
+  const lines: string[] = [];
+  const label = `"${clip(entry.title || entry.prompt || entry.workId, 160)}" (${entry.workId})`;
+
+  if (notice.type === 'interrupted') {
+    if (entry.kind === 'turn') {
+      lines.push(
+        `Previous turn ${label} was cut off by a Host restart (started ${formatWorkDuration(now - (entry.startedAtMs || entry.markedAtMs))} ago).`,
+      );
+      if (entry.prompt) {
+        lines.push(`- Answering: "${clip(entry.prompt, 400)}"`);
+      }
+      if (entry.toolCallCount) {
+        lines.push(`- Tool calls finished before restart: ${entry.toolCallCount}`);
+      }
+      if (entry.lastActivity) {
+        lines.push(`- Last action: ${clip(entry.lastActivity, 300)}`);
+      }
+      lines.push(
+        'Inspect what already completed in this conversation. If the remaining work is safe to continue (reading, checking, monitoring, researching, answering), continue immediately and finish the task. Before repeating any side-effecting action (writes, deploys, sends, deletions), verify the real state first instead of repeating blindly.',
+      );
+    } else {
+      lines.push(`Background task ${label} was interrupted by a Host restart and will not report back.`);
+      if (entry.toolCallCount) {
+        lines.push(`- Tool calls finished before restart: ${entry.toolCallCount}`);
+      }
+      if (entry.lastActivity) lines.push(`- Last action: ${clip(entry.lastActivity, 300)}`);
+      lines.push(
+        'Do not re-run it blindly: verify what it already changed before deciding whether to restart it.',
+      );
+    }
+  } else if (notice.type === 'stale') {
+    lines.push(`Background task ${label} is too old to resume automatically after restart.`);
+  } else if (notice.type === 'stall') {
+    lines.push(
+      `Background task ${label} has made no progress for ${formatWorkDuration(notice.idleMs ?? 0)} (running ${formatWorkDuration(notice.elapsedMs ?? 0)}).`,
+    );
+  } else {
+    lines.push(`Background task ${label} stopped without delivering a result.`);
+    if (notice.reason) lines.push(`- Reason: ${clip(notice.reason, 300)}`);
+  }
+
+  return lines.join('\n');
+}
+
+/** Persistent ledger for in-flight turns and background subagents/shells. */
+export class PendingWorkLedger {
+  public readonly bootId: string;
+  private readonly entries = new Map<string, PendingWorkEntry>();
+  private previousHeartbeatAtMs?: number;
+  private heartbeatAtMs?: number;
+  public shuttingDown = false;
+
+  constructor(
+    private readonly db: Pick<HostDatabase, 'getJsonScope' | 'setJsonScope'>,
+    bootId = uuid(),
+  ) {
+    this.bootId = bootId;
+    try {
+      const saved = db.getJsonScope<PendingWorkFileState>(PENDING_WORK_SCOPE, {
+        version: 1,
+        pending: [],
+      });
+      this.previousHeartbeatAtMs = saved.heartbeatAtMs;
+      if (Array.isArray(saved.pending)) {
+        for (const item of saved.pending) {
+          if (item && item.agentId && item.kind && item.workId) {
+            this.entries.set(workKey(item.agentId, item.kind, item.workId), item);
+          }
+        }
+      }
+    } catch {
+      // start fresh if unreadable
+    }
+  }
+
+  private flush(): void {
+    try {
+      const payload: PendingWorkFileState = {
+        version: 1,
+        ...(this.heartbeatAtMs ? { heartbeatAtMs: this.heartbeatAtMs } : {}),
+        pending: [...this.entries.values()],
+      };
+      this.db.setJsonScope(PENDING_WORK_SCOPE, payload);
+    } catch {
+      // ignore persistence failure when DB is closing
+    }
+  }
+
+  heartbeat(now = Date.now()): void {
+    this.heartbeatAtMs = now;
+    this.flush();
+  }
+
+  listLiveWork(agentId?: string): PendingWorkEntry[] {
+    const out: PendingWorkEntry[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.hostBootId !== this.bootId || entry.status !== 'running') continue;
+      if (agentId && entry.agentId !== agentId) continue;
+      out.push({ ...entry });
+    }
+    return out;
+  }
+
+  beginTurn(
+    agentId: string,
+    workId: string,
+    prompt: string,
+    now = Date.now(),
+    opts: { userId?: string; role?: 'parent' | 'automation' | 'subagent'; resumeAttempts?: number } = {},
+  ): string {
+    const key = workKey(agentId, 'turn', workId);
+    if (this.shuttingDown) return key;
+    this.entries.set(key, {
+      agentId,
+      kind: 'turn',
+      workId,
+      title: clip(prompt, 200),
+      prompt: clip(prompt, 1500),
+      ...(opts.userId ? { userId: opts.userId } : {}),
+      ...(opts.role ? { role: opts.role } : {}),
+      resumeAttempts: opts.resumeAttempts ?? 0,
+      status: 'running',
+      hostBootId: this.bootId,
+      markedAtMs: now,
+      startedAtMs: now,
+      lastProgressAtMs: now,
+      lastSeenAtMs: now,
+      toolCallCount: 0,
+    });
+    this.flush();
+    return key;
+  }
+
+  updateTurnProgress(
+    key: string,
+    update: { lastActivity?: string; toolCallCount?: number },
+    now = Date.now(),
+  ): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.set(key, {
+      ...entry,
+      lastProgressAtMs: now,
+      lastSeenAtMs: now,
+      ...(update.lastActivity !== undefined ? { lastActivity: clip(update.lastActivity, 600) } : {}),
+      ...(update.toolCallCount !== undefined ? { toolCallCount: update.toolCallCount } : {}),
+    });
+    this.flush();
+  }
+
+  endTurn(key: string, opts: { interrupted?: boolean; reason?: string; now?: number } = {}): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    if (this.shuttingDown || opts.interrupted) {
+      const now = opts.now ?? Date.now();
+      this.entries.set(key, {
+        ...entry,
+        interruptedAtMs: entry.interruptedAtMs ?? now,
+        interruptedReason: entry.interruptedReason ?? opts.reason ?? 'host-stop',
+        lastSeenAtMs: now,
+      });
+    } else {
+      this.entries.delete(key);
+    }
+    this.flush();
+  }
+
+  armSubagent(
+    agentId: string,
+    workId: string,
+    meta: { title?: string; prompt?: string; subagentType?: string },
+    now = Date.now(),
+  ): void {
+    const key = workKey(agentId, 'subagent', workId);
+    this.entries.set(key, {
+      agentId,
+      kind: 'subagent',
+      workId,
+      title: clip(meta.title ?? meta.prompt ?? workId, 200),
+      ...(meta.prompt ? { prompt: clip(meta.prompt, 2000) } : {}),
+      ...(meta.subagentType ? { subagentType: meta.subagentType } : {}),
+      status: 'running',
+      hostBootId: this.bootId,
+      markedAtMs: now,
+      startedAtMs: now,
+      lastProgressAtMs: now,
+      lastSeenAtMs: now,
+      toolCallCount: 0,
+    });
+    this.flush();
+  }
+
+  updateSubagentProgress(
+    agentId: string,
+    workId: string,
+    update: { lastActivity?: string; toolCallCount?: number },
+    now = Date.now(),
+  ): void {
+    const key = workKey(agentId, 'subagent', workId);
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.set(key, {
+      ...entry,
+      lastProgressAtMs: now,
+      lastSeenAtMs: now,
+      ...(update.lastActivity !== undefined ? { lastActivity: clip(update.lastActivity, 600) } : {}),
+      ...(update.toolCallCount !== undefined ? { toolCallCount: update.toolCallCount } : {}),
+    });
+    this.flush();
+  }
+
+  disarmSubagent(agentId: string, workId: string): void {
+    const key = workKey(agentId, 'subagent', workId);
+    if (this.entries.delete(key)) {
+      this.flush();
+    }
+  }
+
+  /** Drain and remove entries left behind by any previous Host boot. */
+  collectPreviousBootInterrupted(now = Date.now(), staleMs = DEFAULT_STALE_MS): Array<{
+    entry: PendingWorkEntry;
+    noticeType: 'interrupted' | 'stale';
+    atMs: number;
+  }> {
+    const results: Array<{
+      entry: PendingWorkEntry;
+      noticeType: 'interrupted' | 'stale';
+      atMs: number;
+    }> = [];
+    let changed = false;
+    for (const [key, entry] of [...this.entries.entries()]) {
+      if (entry.hostBootId === this.bootId) continue;
+      this.entries.delete(key);
+      changed = true;
+      const atMs = entry.interruptedAtMs ?? entry.lastSeenAtMs ?? this.previousHeartbeatAtMs ?? now;
+      const isStale = now - (entry.markedAtMs || entry.startedAtMs || 0) > staleMs;
+      results.push({ entry, noticeType: isStale ? 'stale' : 'interrupted', atMs });
+    }
+    if (changed) this.flush();
+    return results;
+  }
+
+  markStallNoticed(entry: PendingWorkEntry, nextAtMs: number): void {
+    const key = workKey(entry.agentId, entry.kind, entry.workId);
+    const cur = this.entries.get(key);
+    if (!cur) return;
+    this.entries.set(key, {
+      ...cur,
+      stallNotices: (cur.stallNotices ?? 0) + 1,
+      nextStallNoticeAtMs: nextAtMs,
+    });
+    this.flush();
+  }
+}
+
+/** Periodic stall watchdog for long-running background subagents/shells. */
+export class BackgroundWorkWatchdog {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly stallMs: number;
+  private readonly tickMs: number;
+  private readonly maxStallNotices: number;
+
+  constructor(
+    private readonly ledger: PendingWorkLedger,
+    private readonly onStall: (entry: PendingWorkEntry, idleMs: number, elapsedMs: number) => void,
+    opts: { stallMs?: number; tickMs?: number; maxStallNotices?: number } = {},
+  ) {
+    this.stallMs = opts.stallMs ?? DEFAULT_STALL_MS;
+    this.tickMs = opts.tickMs ?? DEFAULT_WATCHDOG_TICK_MS;
+    this.maxStallNotices = opts.maxStallNotices ?? DEFAULT_MAX_STALL_NOTICES;
+  }
+
+  start(): void {
+    if (this.timer || this.stallMs <= 0) return;
+    this.timer = setInterval(() => {
+      this.tick();
+    }, this.tickMs);
+    this.timer.unref?.();
+  }
+
+  tick(now = Date.now()): number {
+    this.ledger.heartbeat(now);
+    let noticed = 0;
+    for (const entry of this.ledger.listLiveWork()) {
+      if (entry.kind === 'turn') continue;
+      if ((entry.stallNotices ?? 0) >= this.maxStallNotices) continue;
+      if (entry.nextStallNoticeAtMs && now < entry.nextStallNoticeAtMs) continue;
+      const idleMs = Math.max(0, now - (entry.lastProgressAtMs || entry.startedAtMs || now));
+      if (idleMs >= this.stallMs) {
+        const elapsedMs = Math.max(0, now - (entry.startedAtMs || now));
+        const backoff = this.stallMs * Math.pow(2, entry.stallNotices ?? 0);
+        this.ledger.markStallNoticed(entry, now + backoff);
+        this.onStall(entry, idleMs, elapsedMs);
+        noticed++;
+      }
+    }
+    return noticed;
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+}
+
+/**
+ * Recovers dangling `isRunning` / `isComposingMessage` agent states, repairs cut-off
+ * `tool-call` rows, and optionally resumes interrupted turns/tasks persisted in
+ * `PendingWorkLedger` after a crash or restart.
+ */
+export function recoverInterruptedRuns(
+  db: HostDatabase,
+  bus: EventBus,
+  opts: {
+    ledger?: PendingWorkLedger;
+    resumeAgent?: (params: {
+      agentId: string;
+      userId: string;
+      prompt: string;
+      role: 'parent' | 'automation';
+      resumeAttempts: number;
+      interruptedEntries: PendingWorkEntry[];
+    }) => void | Promise<void>;
+    maxResumeAttempts?: number;
+    staleMs?: number;
+  } = {},
+): number {
+  const agents = db.listAgentRecordsForUser('', 'admin');
+  const recoveredAgentIds = new Set<string>();
+  const now = Date.now();
+  const maxResumeAttempts = opts.maxResumeAttempts ?? DEFAULT_MAX_RESUME_ATTEMPTS;
+  const staleMs = opts.staleMs ?? DEFAULT_STALE_MS;
+
+  const ledger = opts.ledger ?? new PendingWorkLedger(db);
+  const previousWork = ledger.collectPreviousBootInterrupted(now, staleMs);
+  const itemsByAgent = new Map<string, typeof previousWork>();
+  for (const item of previousWork) {
+    const arr = itemsByAgent.get(item.entry.agentId) ?? [];
+    arr.push(item);
+    itemsByAgent.set(item.entry.agentId, arr);
+  }
+
+  for (const ag of agents) {
+    const items = itemsByAgent.get(ag.id);
+    if (!ag.isRunning && !ag.isComposingMessage && !items) {
+      if (ag.activeProgress && typeof ag.activeProgress === 'object') {
+        const ap = ag.activeProgress as Record<string, unknown>;
+        const noOpenTasks = Number(ap.open ?? 0) <= 0 && Number(ap.blocked ?? 0) <= 0;
+        const legacyCounterSummary =
+          typeof ap.summary === 'string' && /^\d+\s*\/\s*\d+\s+tasks?\s+done/i.test(ap.summary);
+        const missingTitle = typeof ap.title !== 'string' || !ap.title.trim();
+        if (
+          ap.phase === 'working' ||
+          Number(ap.runningWorkers ?? 0) > 0 ||
+          noOpenTasks ||
+          legacyCounterSummary ||
+          missingTitle
+        ) {
+          db.recomputeActiveProgress(ag.id);
+        }
+      }
+      continue;
+    }
+
+    // 1. Repair dangling tool-call entries left in running status or without a matching tool-result
+    const tailEntries = db.getTranscriptTail(ag.id, undefined, 40).entries.filter(
+      (e) => !(e as { branched?: boolean }).branched,
+    );
+    let sliceStart = 0;
+    for (let i = tailEntries.length - 1; i >= 0; i -= 1) {
+      if (tailEntries[i]!.kind === 'turn-started') {
+        sliceStart = i;
+        break;
+      }
+    }
+    const recentSlice = tailEntries.slice(sliceStart);
+    const resultToolCallIds = new Set<string>();
+    for (const e of recentSlice) {
+      if (e.kind === 'tool-result') {
+        const tcId = (e as { toolCallId?: unknown }).toolCallId;
+        if (typeof tcId === 'string' && tcId) resultToolCallIds.add(tcId);
+      }
+    }
+    const interruptedToolSummaries: string[] = [];
+    for (const e of recentSlice) {
+      if (e.kind !== 'tool-call') continue;
+      const tc = e as {
+        id?: string;
+        toolCallId?: string;
+        name?: string;
+        status?: string;
+        input?: Record<string, unknown>;
+        requestId?: string;
+      };
+      const toolCallId = tc.toolCallId ?? '';
+      const isRunning = tc.status === 'running';
+      const missingResult = Boolean(toolCallId) && !resultToolCallIds.has(toolCallId);
+      if (!isRunning && !missingResult) continue;
+
+      if (tc.id) {
+        const tcUpdated = db.updateTranscriptEntry(ag.id, {
+          ...e,
+          status: 'error',
+        } as unknown as TolerantTranscriptEntry);
+        bus.publish(
+          'transcript',
+          { type: 'updated', agentId: ag.id, entry: tcUpdated },
+          { ownerUserId: ag.ownerUserId, agentId: ag.id },
+        );
+      }
+      if (missingResult && toolCallId) {
+        const trEntry = db.appendTranscriptEntry(ag.id, {
+          kind: 'tool-result',
+          id: `tr-rec-${uuid().slice(0, 8)}`,
+          toolCallId,
+          output: {
+            ok: false,
+            interrupted: true,
+            error: 'Host restarted while this tool call was running. Verify actual state before retrying.',
+          },
+          isError: true,
+          ...(tc.requestId ? { requestId: tc.requestId } : {}),
+          timestampMs: now,
+        } as unknown as TolerantTranscriptEntry);
+        bus.publish(
+          'transcript',
+          { type: 'appended', agentId: ag.id, entry: trEntry },
+          { ownerUserId: ag.ownerUserId, agentId: ag.id },
+        );
+        resultToolCallIds.add(toolCallId);
+      }
+      const cmdOrPath =
+        typeof tc.input?.command === 'string'
+          ? tc.input.command
+          : typeof tc.input?.path === 'string'
+            ? tc.input.path
+            : '';
+      interruptedToolSummaries.push(
+        cmdOrPath ? `- ${tc.name ?? 'tool'}: ${clip(cmdOrPath, 240)}` : `- ${tc.name ?? 'tool'}`,
+      );
+    }
+
+    // 2. Build notes & append recovery turn-ended only if latest turn lifecycle entry isn't already turn-ended
+    const notes = items
+      ? items.map((item) => describeInterruptedWork(item.entry, { type: item.noticeType, atMs: item.atMs }, now))
+      : null;
+
+    const latestLifecycleRow = db.db
+      .prepare(
+        "SELECT kind FROM transcript_entries WHERE agent_id = ? AND branched = 0 AND kind IN ('turn-started', 'turn-ended') ORDER BY seq DESC LIMIT 1",
+      )
+      .get(ag.id) as { kind: string } | undefined;
+    const needsTurnEnded = !latestLifecycleRow || latestLifecycleRow.kind !== 'turn-ended';
+
+    const resumable = (items ?? []).filter((item) => item.noticeType === 'interrupted');
+    let resumeCandidate: {
+      userId: string;
+      prompt: string;
+      role: 'parent' | 'automation';
+      resumeAttempts: number;
+      interruptedEntries: PendingWorkEntry[];
+    } | null = null;
+    let crashLoopBlocked = false;
+
+    if (opts.resumeAgent) {
+      if (resumable.length > 0) {
+        const maxPrevAttempts = Math.max(0, ...resumable.map((i) => i.entry.resumeAttempts ?? 0));
+        if (maxPrevAttempts >= maxResumeAttempts) {
+          crashLoopBlocked = true;
+          console.warn(
+            `[rokbot-host] Skipping auto-resume for agent ${ag.id}: reached max resume attempts (${maxPrevAttempts}/${maxResumeAttempts})`,
+          );
+        } else {
+          const primary = resumable.find((i) => i.entry.kind === 'turn')?.entry ?? resumable[0]!.entry;
+          const promptLines = [
+            '[Host restarted — resume interrupted task]',
+            ...resumable.map((item) =>
+              describeInterruptedWork(item.entry, { type: item.noticeType, atMs: item.atMs }, now),
+            ),
+          ];
+          if (interruptedToolSummaries.length > 0) {
+            promptLines.push(
+              'Tool call(s) cut off mid-flight (verify actual state before retrying):',
+              ...interruptedToolSummaries,
+            );
+          }
+          promptLines.push('Continue the interrupted task now and finish it cleanly.');
+          resumeCandidate = {
+            userId: primary.userId || ag.ownerUserId,
+            prompt: promptLines.join('\n\n'),
+            role: primary.role === 'automation' ? 'automation' : 'parent',
+            resumeAttempts: maxPrevAttempts + 1,
+            interruptedEntries: resumable.map((i) => i.entry),
+          };
+        }
+      } else if (!items) {
+        // Fallback when process crashed with is_running=1 before ledger flush
+        const recentTail = db.getTranscriptTail(ag.id, undefined, 100).entries.filter(
+          (e) => !(e as { branched?: boolean }).branched,
+        );
+        const lastUserMsg = [...recentTail]
+          .reverse()
+          .find((e) => e.kind === 'message' && (e as { role?: string }).role === 'user') as
+          | { content?: string; timestampMs?: number }
+          | undefined;
+        const lastEndedAfterUser =
+          lastUserMsg &&
+          recentTail.some(
+            (e) =>
+              e.kind === 'turn-ended' &&
+              (e as { status?: string }).status === 'completed' &&
+              Number(e.timestampMs ?? 0) >= Number(lastUserMsg.timestampMs ?? 0),
+          );
+        if (
+          lastUserMsg &&
+          !lastEndedAfterUser &&
+          typeof lastUserMsg.timestampMs === 'number' &&
+          now - lastUserMsg.timestampMs <= staleMs
+        ) {
+          const promptLines = [
+            '[Host restarted — resume interrupted task]',
+            `Previous turn answering "${clip(lastUserMsg.content ?? '', 400)}" was cut off by a Host restart.`,
+          ];
+          if (interruptedToolSummaries.length > 0) {
+            promptLines.push(
+              'Tool call(s) cut off mid-flight (verify actual state before retrying):',
+              ...interruptedToolSummaries,
+            );
+          }
+          promptLines.push('Continue the interrupted task now and finish it cleanly.');
+          resumeCandidate = {
+            userId: ag.ownerUserId,
+            prompt: promptLines.join('\n\n'),
+            role: 'parent',
+            resumeAttempts: 1,
+            interruptedEntries: [],
+          };
+        }
+      }
+    }
+
+    const updated = db.updateAgentFields(ag.id, {
+      isRunning: false,
+      isComposingMessage: false,
+    });
+    const syncedUpdated =
+      updated && (updated.activeProgress !== null || db.listAgentTasks(ag.id).length > 0)
+        ? (db.recomputeActiveProgress(ag.id), db.getAgentRecord(ag.id) ?? updated)
+        : updated;
+
+    if (needsTurnEnded) {
+      const suffix = crashLoopBlocked
+        ? `\n\nAuto-resume skipped after ${maxResumeAttempts} attempts.`
+        : '';
+      const errorText = notes
+        ? `Host restarted while run was in progress:\n${notes.join('\n\n')}${suffix}`
+        : `Host restarted while run was in progress${suffix}`;
+      const entry = db.appendTranscriptEntry(ag.id, {
+        kind: 'turn-ended',
+        id: `te-rec-${uuid().slice(0, 8)}`,
+        status: 'interrupted',
+        error: errorText,
+        durationMs: 0,
+        timestampMs: now,
+      } as unknown as TolerantTranscriptEntry);
+      bus.publish(
+        'transcript',
+        { type: 'appended', agentId: ag.id, entry },
+        { ownerUserId: ag.ownerUserId, agentId: ag.id },
+      );
+    }
+
+    if (syncedUpdated) {
+      bus.publish(
+        'agent-upserted',
+        { activeAgentId: ag.id, agent: db.toAgentSummary(syncedUpdated, true) },
+        { ownerUserId: ag.ownerUserId, agentId: ag.id },
+      );
+    }
+
+    if (resumeCandidate && opts.resumeAgent) {
+      void Promise.resolve(
+        opts.resumeAgent({
+          agentId: ag.id,
+          ...resumeCandidate,
+        }),
+      ).catch((err) => {
+        console.warn(`[rokbot-host] Failed to schedule resume for ${ag.id}:`, err);
+      });
+    }
+
+    recoveredAgentIds.add(ag.id);
+  }
+
+  return recoveredAgentIds.size;
+}
